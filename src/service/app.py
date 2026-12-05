@@ -25,6 +25,8 @@ from urllib.parse import parse_qs, urlparse
 
 from ..core import pipeline
 from ..core.store import Store
+import time
+
 from . import panel, sites
 from .mcp_factory import MissingToken, client_for
 from .tenancy import Registry
@@ -102,6 +104,50 @@ class Api:
             store.close()
         return 200, {"changed": changed}
 
+    def onboard(self, payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+        """Публичная заявка: клиент → сайт → ссылка."""
+        required = ("name", "subdomain", "description")
+        missing = [field for field in required if not payload.get(field)]
+        if missing:
+            return 400, {"error": f"обязательные поля: {', '.join(missing)}"}
+        services = payload.get("services") or []
+        if not services:
+            return 400, {"error": "добавьте хотя бы одну услугу с ценой"}
+        # поддомен может принадлежать другому клиенту: не перетираем чужой сайт
+        for existing in self.registry.list_tenants():
+            if (existing.get("site_subdomain") == payload["subdomain"]
+                    and existing["name"] != payload["name"]):
+                return 409, {
+                    "error": f"поддомен {payload['subdomain']} уже занят клиентом "
+                             f"«{existing['name']}», выберите другой"
+                }
+        tenant = self.registry.create_tenant(
+            name=payload["name"],
+            shop_id=str(payload.get("shop_id") or os.environ.get("DEFAULT_SHOP_ID", "1549923")),
+            token_env=os.environ.get("ONBOARD_MCP_TOKEN_ENV", "MCP_YOOKASSA_API_KEY"),
+            tone=payload.get("tone", "friendly"),
+            contact_email=payload.get("contact_email"),
+            description=payload["description"],
+            services=services,
+            contacts=payload.get("contacts") or {},
+            tuqo_token_env=os.environ.get("ONBOARD_TUQO_TOKEN_ENV", "TUQO_TOKEN_ROMASHKA"),
+            site_subdomain=payload["subdomain"],
+            theme=payload.get("theme"),
+        )
+        try:
+            sites.build_site(self.registry, tenant)
+            deployed = sites.deploy_site(self.registry, tenant, publish=True)
+        except (sites.SiteError, MissingToken) as exc:
+            return 409, {"error": str(exc), "tenant_id": tenant["id"]}
+        except Exception as exc:  # noqa: BLE001
+            return 502, {"error": f"сборка не удалась: {exc}", "tenant_id": tenant["id"]}
+        return 201, {
+            "tenant_id": tenant["id"],
+            "api_key": tenant["api_key"],
+            "site_url": deployed.get("url"),
+            "services": len(services),
+        }
+
     def build_site(self, tenant: dict[str, Any], create_payments: bool = True) -> tuple[int, dict[str, Any]]:
         try:
             return 200, sites.build_site(self.registry, tenant, create_payments)
@@ -163,8 +209,19 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", f"{content_type}; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, X-API-Key, X-Onboard-Key")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
         self.end_headers()
         self.wfile.write(body)
+
+    def do_OPTIONS(self) -> None:  # noqa: N802
+        self.send_response(204)
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, X-API-Key, X-Onboard-Key")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
 
     def _body(self) -> dict[str, Any]:
         length = int(self.headers.get("Content-Length") or 0)
@@ -203,6 +260,10 @@ class Handler(BaseHTTPRequestHandler):
             admin = self.api.is_admin(self._key())
             self._send(200, panel.render(self.api.registry, admin), "text/html")
             return
+        if path == "/v1/onboard":
+            self._onboard(payload)
+            return
+
         if path == "/v1/tenants":
             if not self.api.is_admin(self._key()):
                 self._send(403, {"error": "нужен токен администратора"})
@@ -247,6 +308,10 @@ class Handler(BaseHTTPRequestHandler):
             payload = self._body()
         except (ValueError, json.JSONDecodeError) as exc:
             self._send(400, {"error": f"плохое тело запроса: {exc}"})
+            return
+
+        if path == "/v1/onboard":
+            self._onboard(payload)
             return
 
         if path == "/v1/tenants":
@@ -299,6 +364,26 @@ class Handler(BaseHTTPRequestHandler):
             code, body = 200, {"tenant": target["id"], "api_key": self.api.registry.rotate_key(target["id"])}
         else:
             code, body = 404, {"error": "не найдено"}
+        self._send(code, body)
+
+
+    # --- онбординг -----------------------------------------------------
+    _onboard_hits: dict[str, list[float]] = {}
+
+    def _onboard(self, payload: dict[str, Any]) -> None:
+        expected = os.environ.get("ONBOARD_TOKEN", "")
+        if expected and self.headers.get("X-Onboard-Key") != expected:
+            self._send(403, {"error": "нужен ключ онбординга"})
+            return
+        ip = self.client_address[0]
+        now = time.time()
+        hits = [t for t in self._onboard_hits.get(ip, []) if now - t < 3600]
+        if len(hits) >= 5:
+            self._send(429, {"error": "слишком много заявок с одного адреса"})
+            return
+        code, body = self.api.onboard(payload)
+        if code < 300:
+            self._onboard_hits[ip] = hits + [now]
         self._send(code, body)
 
 

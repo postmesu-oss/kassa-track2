@@ -88,6 +88,19 @@ def cmd_run(args: argparse.Namespace) -> int:
     return 0 if code == 200 else 1
 
 
+def cmd_onboard_page(args: argparse.Namespace) -> int:
+    """Публикует форму онбординга отдельным сайтом на Tuqo."""
+    from .service import sites
+
+    try:
+        result = sites.deploy_onboarding_page(args.subdomain, args.api_base)
+    except Exception as exc:  # noqa: BLE001
+        print(f"ошибка: {exc}", file=sys.stderr)
+        return 1
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    return 0
+
+
 def cmd_demo_seed(args: argparse.Namespace) -> int:
     """Три счёта с истёкшим сроком — чтобы прогон показал все стратегии."""
     from .service.tenancy import Registry
@@ -174,6 +187,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--no-payments", action="store_true", help="собрать без ссылок на оплату")
     p.add_argument("--preview", action="store_true", help="деплой без публикации")
     p.set_defaults(func=cmd_site)
+
+    p = sub.add_parser("onboard-page", help="опубликовать форму онбординга")
+    p.add_argument("--subdomain", default="kassa-konstruktor")
+    p.add_argument("--api-base", default=os.environ.get("PUBLIC_API_URL", "http://localhost:8080"))
+    p.set_defaults(func=cmd_onboard_page)
 
     p = sub.add_parser("demo-seed", help="демо-счета для клиента")
     p.add_argument("--tenant", required=True)

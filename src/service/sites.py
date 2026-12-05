@@ -7,7 +7,7 @@ import os
 from typing import Any
 
 from ..core import logic
-from ..site_builder import generator, llm, tuqo
+from ..site_builder import generator, llm, onboarding, tuqo
 from .mcp_factory import client_for
 
 
@@ -134,6 +134,30 @@ def deploy_site(registry: Any, tenant: dict[str, Any], publish: bool = True) -> 
         }
     finally:
         store.close()
+
+
+def deploy_onboarding_page(subdomain: str, api_base: str,
+                           name: str = "Конструктор сайтов") -> dict[str, Any]:
+    """Публикует страницу-форму отдельным сайтом (третья ссылка для демо)."""
+    token = os.environ.get("TUQO_API_KEY", "")
+    if not token:
+        raise SiteError("не задан токен Tuqo: переменная TUQO_API_KEY")
+    client = tuqo.TuqoClient(token=token)
+    existing = None
+    for item in client.call("list_sites").get("sites", []):
+        if item.get("subdomain") == subdomain:
+            existing = item
+            break
+    if existing:
+        site_id, url = existing["id"], existing.get("url")
+    else:
+        created = client.create_site(name=name, subdomain=subdomain)
+        payload = created.get("site") or created
+        site_id, url = payload.get("id"), payload.get("url")
+    deploy = client.deploy_files(site_id, onboarding.files(api_base), activate=True,
+                                 idempotency_key=f"onboarding-{subdomain}")
+    return {"site_id": site_id, "url": url, "api_base": api_base,
+            "deploy_id": deploy.get("id"), "status": deploy.get("status")}
 
 
 def site_report(registry: Any, tenant: dict[str, Any]) -> dict[str, Any]:
