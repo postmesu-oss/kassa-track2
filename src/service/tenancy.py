@@ -1,0 +1,152 @@
+"""Мультитенантность: реестр клиентов и изоляция данных.
+
+Изоляция сделана по конструкции, а не по фильтрам в запросах: у каждого
+клиента своя база (``data/tenants/<id>.db``) и свой ключ доступа. Клиент A
+физически не может прочитать таблицы клиента B — ему просто не дают путь.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import os
+import re
+import secrets
+import sqlite3
+import threading
+from pathlib import Path
+from typing import Any
+
+from ..core.store import Store
+
+REGISTRY_SCHEMA = """
+CREATE TABLE IF NOT EXISTS tenants (
+    id               TEXT PRIMARY KEY,
+    name             TEXT NOT NULL,
+    shop_id          TEXT NOT NULL,
+    token_env        TEXT NOT NULL,
+    threshold_amount INTEGER NOT NULL DEFAULT 50000,
+    tone             TEXT NOT NULL DEFAULT 'friendly',
+    schedule_days    INTEGER NOT NULL DEFAULT 3,
+    tax_system_code  INTEGER NOT NULL DEFAULT 1,
+    contact_email    TEXT,
+    created_at       TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS api_keys (
+    key_hash   TEXT PRIMARY KEY,
+    tenant_id  TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+"""
+
+
+def _hash(key: str) -> str:
+    return hashlib.sha256(key.encode()).hexdigest()
+
+
+def _slug(name: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:20] or "client"
+
+
+class Registry:
+    """Реестр клиентов сервиса. Живёт отдельно от данных клиентов."""
+
+    def __init__(self, path: str | None = None) -> None:
+        self.path = path or os.environ.get("REGISTRY_DB", "./data/registry.db")
+        Path(self.path).parent.mkdir(parents=True, exist_ok=True)
+        # соединение используется обработчиками HTTP в разных потоках
+        self.conn = sqlite3.connect(self.path, check_same_thread=False)
+        self.conn.row_factory = sqlite3.Row
+        self._lock = threading.Lock()
+        with self._lock:
+            self.conn.executescript(REGISTRY_SCHEMA)
+            self.conn.commit()
+
+    # --- клиенты -------------------------------------------------------
+    def create_tenant(
+        self,
+        name: str,
+        shop_id: str,
+        token_env: str,
+        threshold_amount: int = 50000,
+        tone: str = "friendly",
+        schedule_days: int = 3,
+        tax_system_code: int = 1,
+        contact_email: str | None = None,
+    ) -> dict[str, Any]:
+        tenant_id = f"t_{_slug(name)}-{secrets.token_hex(3)}"
+        with self._lock:
+            self.conn.execute(
+                "INSERT INTO tenants(id, name, shop_id, token_env, threshold_amount, tone,"
+                " schedule_days, tax_system_code, contact_email) VALUES (?,?,?,?,?,?,?,?,?)",
+                (tenant_id, name, shop_id, token_env, threshold_amount, tone,
+                 schedule_days, tax_system_code, contact_email),
+            )
+            api_key = f"tk_{secrets.token_hex(20)}"
+            self.conn.execute(
+                "INSERT INTO api_keys(key_hash, tenant_id) VALUES (?,?)",
+                (_hash(api_key), tenant_id),
+            )
+            self.conn.commit()
+        return {**self.get_tenant(tenant_id), "api_key": api_key}
+
+    def get_tenant(self, tenant_id: str) -> dict[str, Any] | None:
+        with self._lock:
+            row = self.conn.execute("SELECT * FROM tenants WHERE id=?", (tenant_id,)).fetchone()
+        return dict(row) if row else None
+
+    def list_tenants(self) -> list[dict[str, Any]]:
+        with self._lock:
+            rows = self.conn.execute("SELECT * FROM tenants ORDER BY created_at").fetchall()
+        return [dict(r) for r in rows]
+
+    def rotate_key(self, tenant_id: str) -> str:
+        api_key = f"tk_{secrets.token_hex(20)}"
+        with self._lock:
+            self.conn.execute("DELETE FROM api_keys WHERE tenant_id=?", (tenant_id,))
+            self.conn.execute(
+                "INSERT INTO api_keys(key_hash, tenant_id) VALUES (?,?)", (_hash(api_key), tenant_id)
+            )
+            self.conn.commit()
+        return api_key
+
+    # --- доступ --------------------------------------------------------
+    def tenant_by_key(self, api_key: str) -> dict[str, Any] | None:
+        with self._lock:
+            row = self.conn.execute(
+                "SELECT t.* FROM api_keys k JOIN tenants t ON t.id = k.tenant_id WHERE k.key_hash=?",
+                (_hash(api_key),),
+            ).fetchone()
+        return dict(row) if row else None
+
+    # --- данные клиента ------------------------------------------------
+    def store_for(self, tenant_id: str) -> Store:
+        """Своя база на клиента — единственный путь к его данным."""
+        tenant = self.get_tenant(tenant_id)
+        if not tenant:
+            raise KeyError(tenant_id)
+        base = Path(os.environ.get("TENANTS_DIR", "./data/tenants"))
+        base.mkdir(parents=True, exist_ok=True)
+        store = Store(str(base / f"{tenant_id}.db"))
+        store.add_client(
+            tenant["id"], tenant["name"], tenant["id"], tenant["shop_id"],
+            tenant.get("contact_email"),
+        )
+        return store
+
+    def profile(self, tenant: dict[str, Any]) -> dict[str, Any]:
+        """Профиль в том виде, в каком его ждёт ядро агента."""
+        return {
+            "id": tenant["id"],
+            "name": tenant["name"],
+            "brand_name": tenant["name"],
+            "shop_id": tenant["shop_id"],
+            "threshold_amount": tenant["threshold_amount"],
+            "tone": tenant["tone"],
+            "schedule_days": tenant["schedule_days"],
+            "tax_system_code": tenant["tax_system_code"],
+            "contact_email": tenant.get("contact_email"),
+        }
+
+    def close(self) -> None:
+        self.conn.close()
