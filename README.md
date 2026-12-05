@@ -13,8 +13,9 @@
 ссылку на каждую услугу, MCP Tuqo публикует страницу. Второй клиент — новый
 профиль, без правки кода.
 
-Живые примеры: https://lak-studio.tuqo.app и https://zerno-coffee.tuqo.app
-(скриншоты: `docs/screenshots/`).
+Живые примеры: https://studiya-lak.tuqo.app (салон) и https://topor-barber.tuqo.app
+(барбершоп); форма самостоятельного подключения — https://konstruktor-saitov.tuqo.app.
+Скриншоты: `docs/screenshots/`.
 
 ## Что получает клиент
 
@@ -29,7 +30,7 @@
 ## Самостоятельное подключение
 
 Клиент может не писать в терминале: на Tuqo опубликована форма
-**https://kassa-konstruktor.tuqo.app** — заполнил профиль, нажал кнопку,
+**https://konstruktor-saitov.tuqo.app** — заполнил профиль, нажал кнопку,
 получил ссылку на свой сайт с оплатой. Внутри — `POST /v1/onboard`:
 создание клиента, сборка и публикация. Подробности:
 [`docs/onboarding_page.md`](docs/onboarding_page.md).

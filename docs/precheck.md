@@ -37,6 +37,7 @@ AI-конструктор сайтов с приёмом платежей на �
 ## Что приложить к заявке
 
 - репозиторий: https://github.com/postmesu-oss/kassa-track2
-- живые сайты двух клиентов: https://lak-studio.tuqo.app и https://zerno-coffee.tuqo.app
+- живые сайты: https://studiya-lak.tuqo.app (салон) и https://topor-barber.tuqo.app (барбершоп)
+- форма самостоятельного подключения: https://konstruktor-saitov.tuqo.app
 - команды: `python -m src.main site build --tenant <id>` → `site deploy --tenant <id>`
 - документация: `docs/site_constructor.md`, `docs/multi_tenancy.md`, `docs/api.md`

@@ -4,7 +4,7 @@
 «Собрать и опубликовать» и получает ссылку на свой сайт с кнопками оплаты.
 Ни Python, ни терминала ему не нужно.
 
-- живая страница: https://kassa-konstruktor.tuqo.app
+- живая страница: https://konstruktor-saitov.tuqo.app
 - API: `POST /v1/onboard` (публичный, CORS открыт для этой страницы)
 
 ## Как устроено
@@ -32,7 +32,7 @@
 ## Публикация самой формы
 
 ```bash
-python -m src.main onboard-page --subdomain kassa-konstruktor \
+python -m src.main onboard-page --subdomain konstruktor-saitov \
   --api-base https://<публичный адрес API>
 ```
 
