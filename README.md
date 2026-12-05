@@ -13,7 +13,8 @@
 ссылку на каждую услугу, MCP Tuqo публикует страницу. Второй клиент — новый
 профиль, без правки кода.
 
-Живые примеры: https://lak-studio.tuqo.app и https://zerno-coffee.tuqo.app.
+Живые примеры: https://lak-studio.tuqo.app и https://zerno-coffee.tuqo.app
+(скриншоты: `docs/screenshots/`).
 
 ## Что получает клиент
 
