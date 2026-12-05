@@ -25,7 +25,7 @@ python -m src.main create-tenant \
   --tone formal --description "Кофейня у метро: свежая обжарка и десерты" \
   --services '[{"id":"coffee","name":"Кофе на вынос","price":200}]' \
   --contacts '{"phone":"+7 999 765-43-21","address":"СПб, Невский 10"}' \
-  --tuqo-token-env TUQO_TOKEN_ROMASHKA --subdomain zerno-coffee
+  --tuqo-token-env TUQO_TOKEN_ROMASHKA --subdomain <свободный-поддомен>
 python -m src.main site build  --tenant <id>
 python -m src.main site deploy --tenant <id>
 ```
@@ -42,7 +42,6 @@ python -m src.main site deploy --tenant <id>
 
 ## Что показать на защите
 
-Два уже опубликованных сайта разных клиентов:
-`https://lak-studio.tuqo.app` (студия, тон friendly, 3 услуги) и
-`https://zerno-coffee.tuqo.app` (кофейня, тон formal, 2 товара).
-Оба собраны одной и той же командой с разными профилями.
+Живой клиентский сайт `https://studiya-lak.tuqo.app` (тема beauty, 3 услуги)
+и форма `https://konstruktor-saitov.tuqo.app`, через которую подключается
+следующий клиент. Один и тот же код, разные профили.

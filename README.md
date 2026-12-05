@@ -13,8 +13,8 @@
 ссылку на каждую услугу, MCP Tuqo публикует страницу. Второй клиент — новый
 профиль, без правки кода.
 
-Живые примеры: https://studiya-lak.tuqo.app (салон) и https://topor-barber.tuqo.app
-(барбершоп); форма самостоятельного подключения — https://konstruktor-saitov.tuqo.app.
+Живые примеры: клиентский сайт https://studiya-lak.tuqo.app и форма
+самостоятельного подключения https://konstruktor-saitov.tuqo.app.
 Скриншоты: `docs/screenshots/`.
 
 ## Что получает клиент

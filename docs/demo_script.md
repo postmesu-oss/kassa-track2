@@ -9,10 +9,9 @@ cp .env.example .env             # ADMIN_TOKEN, MCP_YOOKASSA_API_KEY, TUQO_API_K
 python -m src.main serve --port 8080
 ```
 
-Оба клиента уже подключены; сайты опубликованы:
-`https://lak-studio.tuqo.app` и `https://zerno-coffee.tuqo.app`.
-Ссылки на оплату живут около часа — перед выходом пересобрать:
-`python -m src.main site build --tenant <id>` и `site deploy --tenant <id>`.
+Опубликованы два сайта: клиентский `https://studiya-lak.tuqo.app` и форма
+`https://konstruktor-saitov.tuqo.app`. Ссылки на оплату живут около часа —
+перед выходом пересобрать: `site build` и `site deploy` для клиента.
 
 ## 0:00–0:25 — боль
 
@@ -52,14 +51,10 @@ curl -s -X POST localhost:8080/v1/tenants/<id>/sync -H "X-API-Key: tk_…"
 
 ## 2:10–2:40 — второй клиент
 
-```bash
-python -m src.main create-tenant --name "Кофейня Зерно" ... --tone formal --subdomain zerno-coffee
-python -m src.main site build  --tenant <id2>
-python -m src.main site deploy --tenant <id2>
-```
-
-Открываем `https://zerno-coffee.tuqo.app`: другой бренд, другие услуги и цены,
-код не менялся.
+Открываем форму `https://konstruktor-saitov.tuqo.app`, заполняем профиль
+второго клиента и нажимаем «Собрать». Появляется ссылка на новый сайт —
+код не менялся. (Если API формы не опубликован наружу — отправляем ту же
+заявку через `curl` и показываем ответ `201`.)
 
 ## 2:40–3:00 — итог
 
