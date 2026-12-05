@@ -1,8 +1,8 @@
 """Сборка сайта: контент (LLM) → HTML → файлы для деплоя.
 
 Контент по умолчанию строит код (детерминированно, тестируемо), LLM его
-переписывает, если задан ключ. HTML собирается здесь же: одна страница,
-инлайн-CSS, кнопки «Оплатить» ведут на платёжные ссылки ЮKassa.
+переписывает, если задан ключ. Оформление — тема по тематике бизнеса:
+``beauty`` (студии красоты), ``coffee`` (кафе и кофейни), ``neutral``.
 """
 
 from __future__ import annotations
@@ -31,10 +31,88 @@ TONES = {
     },
 }
 
+THEMES: dict[str, dict[str, str]] = {
+    "beauty": {
+        "bg": "#FBF6F3",
+        "surface": "#FFFFFF",
+        "ink": "#2A2220",
+        "muted": "#7A6A64",
+        "line": "#EADFD8",
+        "accent": "#B4637E",
+        "accent_dark": "#944B63",
+        "hero": "radial-gradient(1200px 420px at 85% -10%, #F3DCE3 0%, rgba(243,220,227,0) 70%)",
+        "display": 'Georgia, "Times New Roman", serif',
+        "radius": "18px",
+        "badge": "Салон красоты",
+    },
+    "coffee": {
+        "bg": "#FAF5EE",
+        "surface": "#FFFFFF",
+        "ink": "#2B211A",
+        "muted": "#7C6A5B",
+        "line": "#E9DDCB",
+        "accent": "#A2653A",
+        "accent_dark": "#82502C",
+        "hero": "radial-gradient(1100px 400px at 90% -15%, #EBD8BE 0%, rgba(235,216,190,0) 70%)",
+        "display": '"Palatino Linotype", "Book Antiqua", Georgia, serif',
+        "radius": "14px",
+        "badge": "Кофейня",
+    },
+    "neutral": {
+        "bg": "#FFFFFF",
+        "surface": "#FFFFFF",
+        "ink": "#12151A",
+        "muted": "#5B6472",
+        "line": "#E6E9EE",
+        "accent": "#2F6BFF",
+        "accent_dark": "#2456D8",
+        "hero": "radial-gradient(900px 360px at 88% -10%, #E8EEFF 0%, rgba(232,238,255,0) 70%)",
+        "display": '-apple-system, "Segoe UI", Roboto, Arial, sans-serif',
+        "radius": "16px",
+        "badge": "Услуги",
+    },
+}
+
+THEME_COPY = {
+    "beauty": {
+        "title": "Красота, к которой хочется возвращаться",
+        "about": "Небольшая студия в центре: аккуратные мастера, стерильные инструменты "
+                 "и запись без ожидания в коридоре. Приходите на свой час — остальное сделаем мы.",
+    },
+    "coffee": {
+        "title": "Кофе свежей обжарки рядом с домом",
+        "about": "Обжариваем небольшими партиями и готовим на зерне, которому не больше недели. "
+                 "Десерты печём сами — поэтому их иногда разбирают до вечера.",
+    },
+    "neutral": {},
+}
+
+THEME_KEYWORDS = {
+    "beauty": ("маникюр", "педикюр", "ногт", "салон", "красот", "бров", "ресниц",
+               "стрижк", "парикмахер", "космет", "массаж", "spa"),
+    "coffee": ("кофе", "кофейн", "кафе", "бариста", "обжарк", "десерт", "выпечк",
+               "багет", "круассан"),
+}
+
+
+def detect_theme(profile: dict[str, Any]) -> str:
+    """Тема из профиля или по словам в описании и услугах."""
+    explicit = str(profile.get("theme") or "").lower()
+    if explicit in THEMES:
+        return explicit
+    text = " ".join(
+        [str(profile.get("description") or ""), str(profile.get("brand_name") or "")]
+        + [str(service.get("name", "")) for service in profile.get("services", [])]
+    ).lower()
+    for theme, words in THEME_KEYWORDS.items():
+        if any(word in text for word in words):
+            return theme
+    return "neutral"
+
 
 def build_content(profile: dict[str, Any],
                   payments: dict[str, str] | None = None) -> dict[str, Any]:
-    """Структура сайта: заголовки, услуги с ценами и ссылками."""
+    """Структура сайта: заголовки, услуги с ценами и ссылками, тема."""
     tone = str(profile.get("tone", "friendly"))
     words = TONES.get(tone, TONES["friendly"])
     services = profile.get("services") or []
@@ -50,46 +128,50 @@ def build_content(profile: dict[str, Any],
                 "pay_url": (payments or {}).get(service_id),
             }
         )
+    theme = detect_theme(profile)
+    copy = THEME_COPY.get(theme, {})
     return {
         "brand": profile.get("brand_name") or profile.get("name") or "Компания",
-        "title": profile.get("headline") or words["title"],
+        "title": profile.get("headline") or copy.get("title") or words["title"],
         "subtitle": profile.get("description")
         or f"{profile.get('brand_name') or 'Мы'} — {', '.join(s['name'] for s in services[:3])}.",
         "cta": words["cta"],
-        "about": profile.get("about") or words["about"],
+        "about": profile.get("about") or copy.get("about") or words["about"],
         "tone": tone,
+        "theme": theme,
         "services": cards,
         "contacts": profile.get("contacts") or {},
     }
 
 
 def render_html(content: dict[str, Any]) -> str:
-    """Одна страница: hero, услуги с кнопками оплаты, о нас, контакты."""
+    """Одна страница в теме бизнеса: hero, услуги, о нас, контакты."""
     e = html.escape
+    theme = THEMES.get(str(content.get("theme")), THEMES["neutral"])
     cards = []
     for service in content["services"]:
         button = (
             f'<a class="pay" href="{e(service["pay_url"])}" rel="noopener">'
-            f'{e(content["cta"])} · {e(service["price"])} ₽</a>'
+            f'Оплатить · {e(service["price"])} ₽</a>'
             if service.get("pay_url")
             else '<span class="pay disabled">ссылка готовится</span>'
         )
         cards.append(
             f"""<article class="card">
-      <h3>{e(service['name'])}</h3>
+      <div class="card-top"><h3>{e(service['name'])}</h3><div class="price">{e(service['price'])} ₽</div></div>
       <p>{e(service['description'])}</p>
-      <div class="price">{e(service['price'])} ₽</div>
       {button}
     </article>"""
         )
     contacts = content.get("contacts") or {}
     contact_rows = "".join(
-        f"<li><span>{e(label)}</span><b>{e(str(value))}</b></li>"
+        f'<li><span>{e(label)}</span><b>{e(str(value))}</b></li>'
         for label, value in (("Телефон", contacts.get("phone")),
                              ("Адрес", contacts.get("address")),
                              ("Почта", contacts.get("email")))
         if value
     )
+    initials = "".join(word[0] for word in str(content["brand"]).split()[:2]).upper()
     return f"""<!doctype html>
 <html lang="ru">
 <head>
@@ -97,58 +179,99 @@ def render_html(content: dict[str, Any]) -> str:
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{e(content['brand'])}</title>
 <style>
-  :root{{--ink:#12151a;--muted:#5b6472;--line:#e6e9ee;--accent:#2f6bff}}
+  :root{{
+    --bg:{theme['bg']};--surface:{theme['surface']};--ink:{theme['ink']};
+    --muted:{theme['muted']};--line:{theme['line']};--accent:{theme['accent']};
+    --accent-dark:{theme['accent_dark']};--radius:{theme['radius']};
+    --display:{theme['display']};
+  }}
   *{{box-sizing:border-box}}
-  body{{margin:0;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:var(--ink);background:#fff}}
-  .wrap{{max-width:1040px;margin:0 auto;padding:0 24px}}
-  header{{padding:56px 0 40px;border-bottom:1px solid var(--line)}}
-  .brand{{font-size:14px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);margin-bottom:18px}}
-  h1{{font-size:44px;line-height:1.1;margin:0 0 16px;letter-spacing:-.02em}}
-  .sub{{font-size:19px;color:var(--muted);max-width:640px;margin:0}}
-  section{{padding:48px 0;border-bottom:1px solid var(--line)}}
-  h2{{font-size:14px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);margin:0 0 24px}}
-  .grid{{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:20px}}
-  .card{{border:1px solid var(--line);border-radius:16px;padding:22px;display:flex;flex-direction:column;gap:10px}}
-  .card h3{{margin:0;font-size:20px}}
-  .card p{{margin:0;color:var(--muted);font-size:15px;line-height:1.5;flex:1}}
-  .price{{font-size:26px;font-weight:700}}
-  .pay{{display:inline-block;text-align:center;text-decoration:none;background:var(--accent);color:#fff;
-       padding:12px 18px;border-radius:10px;font-weight:600;font-size:15px}}
-  .pay:hover{{background:#2456d8}}
-  .pay.disabled{{background:#eef1f5;color:#8b95a5}}
-  .about{{font-size:18px;line-height:1.6;color:var(--muted);max-width:720px}}
+  body{{margin:0;background:var(--bg);color:var(--ink);
+    font-family:-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    -webkit-font-smoothing:antialiased}}
+  .wrap{{max-width:1060px;margin:0 auto;padding:0 26px}}
+  header{{background:{theme['hero']};padding:44px 0 34px}}
+  .top{{display:flex;align-items:center;gap:14px;margin-bottom:34px}}
+  .logo{{width:46px;height:46px;border-radius:14px;background:var(--accent);color:#fff;
+    display:flex;align-items:center;justify-content:center;font-weight:700;font-size:17px;letter-spacing:.02em}}
+  .brand{{font-size:15px;letter-spacing:.16em;text-transform:uppercase;color:var(--muted)}}
+  .badge{{margin-left:auto;font-size:12px;letter-spacing:.08em;text-transform:uppercase;
+    color:var(--accent-dark);border:1px solid var(--line);background:var(--surface);
+    padding:7px 12px;border-radius:999px}}
+  h1{{font-family:var(--display);font-size:clamp(34px,4.4vw,54px);line-height:1.06;
+    margin:0 0 16px;letter-spacing:-.015em;font-weight:600;max-width:760px}}
+  .sub{{font-size:19px;line-height:1.55;color:var(--muted);max-width:620px;margin:0}}
+  .hero-cta{{margin-top:26px;display:flex;gap:12px;flex-wrap:wrap}}
+  .ghost{{display:inline-block;padding:12px 18px;border-radius:calc(var(--radius) - 6px);
+    border:1px solid var(--line);background:var(--surface);color:var(--ink);
+    text-decoration:none;font-weight:600;font-size:15px}}
+  section{{padding:34px 0}}
+  .section-head{{display:flex;align-items:baseline;gap:14px;margin-bottom:22px}}
+  h2{{font-family:var(--display);font-size:26px;margin:0;font-weight:600;letter-spacing:-.01em}}
+  .section-head span{{font-size:13px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}}
+  .grid{{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:18px}}
+  .card{{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);
+    padding:22px;display:flex;flex-direction:column;gap:12px;
+    box-shadow:0 10px 28px rgba(42,32,30,.05)}}
+  .card-top{{display:flex;align-items:baseline;justify-content:space-between;gap:10px}}
+  .card h3{{margin:0;font-size:19px;font-weight:650;letter-spacing:-.01em}}
+  .card p{{margin:0;color:var(--muted);font-size:15px;line-height:1.55;flex:1}}
+  .price{{font-family:var(--display);font-size:22px;font-weight:700;white-space:nowrap}}
+  .pay{{display:inline-block;text-align:center;text-decoration:none;background:var(--accent);
+    color:#fff;padding:12px 16px;border-radius:calc(var(--radius) - 6px);
+    font-weight:650;font-size:15px;white-space:nowrap;transition:background .15s ease}}
+  .pay:hover{{background:var(--accent-dark)}}
+  .pay.disabled{{background:transparent;border:1px dashed var(--line);color:var(--muted)}}
+  .about{{display:grid;grid-template-columns:1.15fr .85fr;gap:26px;align-items:start}}
+  .about p{{font-size:17px;line-height:1.65;color:var(--muted);margin:0}}
+  .panel{{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:20px}}
   ul.contacts{{list-style:none;padding:0;margin:0;display:grid;gap:10px}}
-  ul.contacts li{{display:flex;gap:14px;font-size:17px}}
-  ul.contacts span{{color:var(--muted);min-width:90px}}
-  footer{{padding:28px 0 48px;color:#9aa4b2;font-size:13px}}
+  ul.contacts li{{display:flex;gap:12px;font-size:15px;justify-content:space-between;border-bottom:1px dashed var(--line);padding-bottom:8px}}
+  ul.contacts li:last-child{{border-bottom:none;padding-bottom:0}}
+  ul.contacts span{{color:var(--muted)}}
+  .legal{{padding:26px 0 44px;color:var(--muted);font-size:13px;display:flex;gap:10px;flex-wrap:wrap}}
+  @media(max-width:720px){{.about{{grid-template-columns:1fr}}.badge{{display:none}}}}
 </style>
 </head>
 <body>
 <div class="wrap">
   <header>
-    <div class="brand">{e(content['brand'])}</div>
+    <div class="top">
+      <div class="logo">{e(initials or 'OK')}</div>
+      <div class="brand">{e(content['brand'])}</div>
+      <div class="badge">{e(theme['badge'])}</div>
+    </div>
     <h1>{e(content['title'])}</h1>
     <p class="sub">{e(content['subtitle'])}</p>
+    <div class="hero-cta">
+      <a class="ghost" href="#services">Услуги и цены</a>
+      <a class="ghost" href="#contacts">Контакты</a>
+    </div>
   </header>
 
-  <section>
-    <h2>Услуги</h2>
+  <section id="services">
+    <div class="section-head"><h2>Услуги</h2><span>оплата онлайн</span></div>
     <div class="grid">
     {''.join(cards) or '<p class="about">Прайс пока не заполнен.</p>'}
     </div>
   </section>
 
   <section>
-    <h2>О нас</h2>
-    <p class="about">{e(content['about'])}</p>
+    <div class="section-head"><h2>О нас</h2></div>
+    <div class="about">
+      <p>{e(content['about'])}</p>
+      <div class="panel">
+        <ul class="contacts">{contact_rows or '<li>Контакты не указаны</li>'}</ul>
+      </div>
+    </div>
   </section>
 
-  <section>
-    <h2>Контакты</h2>
-    <ul class="contacts">{contact_rows or '<li>Контакты не указаны</li>'}</ul>
+  <section id="contacts">
+    <div class="legal">
+      <span>Оплата принимается через ЮKassa.</span>
+      <span>Страница собрана автоматически по профилю клиента.</span>
+    </div>
   </section>
-
-  <footer>Оплата принимается через ЮKassa. Сайт собран автоматически.</footer>
 </div>
 </body>
 </html>

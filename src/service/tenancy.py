@@ -36,6 +36,7 @@ CREATE TABLE IF NOT EXISTS tenants (
     return_url       TEXT,
     tuqo_token_env   TEXT,
     site_subdomain   TEXT,
+    theme            TEXT,
     created_at       TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
@@ -80,6 +81,7 @@ class Registry:
             ("return_url", "TEXT"),
             ("tuqo_token_env", "TEXT"),
             ("site_subdomain", "TEXT"),
+            ("theme", "TEXT"),
         ):
             if column not in existing:
                 self.conn.execute(f"ALTER TABLE tenants ADD COLUMN {column} {ddl}")
@@ -101,19 +103,20 @@ class Registry:
         return_url: str | None = None,
         tuqo_token_env: str | None = None,
         site_subdomain: str | None = None,
+        theme: str | None = None,
     ) -> dict[str, Any]:
         tenant_id = f"t_{_slug(name)}-{secrets.token_hex(3)}"
         with self._lock:
             self.conn.execute(
                 "INSERT INTO tenants(id, name, shop_id, token_env, threshold_amount, tone,"
                 " schedule_days, tax_system_code, contact_email, description, services_json,"
-                " contacts_json, return_url, tuqo_token_env, site_subdomain)"
-                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                " contacts_json, return_url, tuqo_token_env, site_subdomain, theme)"
+                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (tenant_id, name, shop_id, token_env, threshold_amount, tone,
                  schedule_days, tax_system_code, contact_email, description,
                  json.dumps(services or [], ensure_ascii=False),
                  json.dumps(contacts or {}, ensure_ascii=False),
-                 return_url, tuqo_token_env, site_subdomain),
+                 return_url, tuqo_token_env, site_subdomain, theme),
             )
             api_key = f"tk_{secrets.token_hex(20)}"
             self.conn.execute(
@@ -185,6 +188,7 @@ class Registry:
             "return_url": tenant.get("return_url"),
             "tuqo_token_env": tenant.get("tuqo_token_env"),
             "site_subdomain": tenant.get("site_subdomain"),
+            "theme": tenant.get("theme"),
         }
 
     def close(self) -> None:

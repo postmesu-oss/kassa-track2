@@ -56,6 +56,7 @@ def cmd_create_tenant(args: argparse.Namespace) -> int:
         return_url=args.return_url,
         tuqo_token_env=args.tuqo_token_env,
         site_subdomain=args.subdomain,
+        theme=args.theme,
     )
     print(f"клиент создан: {tenant['id']}")
     print(f"API-ключ (показывается один раз): {tenant['api_key']}")
@@ -161,6 +162,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--return-url", default=None)
     p.add_argument("--tuqo-token-env", default=None)
     p.add_argument("--subdomain", default=None)
+    p.add_argument("--theme", default=None, choices=["beauty", "coffee", "neutral"])
     p.set_defaults(func=cmd_create_tenant)
 
     p = sub.add_parser("tenants", help="список клиентов")
