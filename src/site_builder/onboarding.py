@@ -36,6 +36,8 @@ textarea{min-height:84px;resize:vertical}
 button{margin-top:22px;width:100%;padding:14px;border:none;border-radius:12px;
  background:var(--accent);color:#fff;font-size:16px;font-weight:650;cursor:pointer}
 button:disabled{opacity:.6;cursor:progress}
+#add{width:auto;padding:8px 14px;margin-top:8px;background:transparent;color:var(--accent);
+ border:1px dashed var(--line);font-size:14px;font-weight:600}
 .out{margin-top:22px;background:#0f1115;color:#e8eaee;border-radius:14px;padding:16px;
  font-family:ui-monospace,Consolas,monospace;font-size:13px;white-space:pre-wrap;min-height:64px}
 a.link{color:#6ee7a8}
