@@ -6,7 +6,7 @@ import json
 import os
 import sqlite3
 import uuid
-from datetime import date
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -164,6 +164,58 @@ class Store:
         rows = self.conn.execute(
             "SELECT * FROM reminders ORDER BY sent_at DESC LIMIT ?", (limit,)
         ).fetchall()
+        return [dict(r) for r in rows]
+
+    # --- сайты ---------------------------------------------------------
+    def add_site(self, profile: str, html: str, content: dict[str, Any],
+                 subdomain: str | None = None, status: str = "draft") -> dict[str, Any]:
+        site_id = f"site_{uuid.uuid4().hex[:10]}"
+        self.conn.execute(
+            "INSERT INTO sites(id, profile, subdomain, html, content_json, status, created_at)"
+            " VALUES (?,?,?,?,?,?,?)",
+            (site_id, profile, subdomain, html,
+             json.dumps(content, ensure_ascii=False), status,
+             datetime.now(timezone.utc).replace(microsecond=0).isoformat()),
+        )
+        self.conn.commit()
+        return self.get_site(site_id)
+
+    def get_site(self, site_id: str | None = None) -> dict[str, Any] | None:
+        if site_id:
+            row = self.conn.execute("SELECT * FROM sites WHERE id=?", (site_id,)).fetchone()
+        else:
+            row = self.conn.execute(
+                "SELECT * FROM sites ORDER BY created_at DESC LIMIT 1"
+            ).fetchone()
+        return dict(row) if row else None
+
+    def update_site_deploy(self, site_id: str, tuqo_site_id: str, url: str,
+                           subdomain: str | None, status: str) -> None:
+        self.conn.execute(
+            "UPDATE sites SET tuqo_site_id=?, url=?, subdomain=?, status=? WHERE id=?",
+            (tuqo_site_id, url, subdomain, status, site_id),
+        )
+        self.conn.commit()
+
+    def add_site_payment(self, site_id: str, service_id: str, service_name: str,
+                         payment_id: str, amount_kopecks: int, url: str | None) -> None:
+        self.conn.execute(
+            "INSERT INTO site_payments(id, site_id, service_id, service_name, payment_id,"
+            " amount_kopecks, url, created_at) VALUES (?,?,?,?,?,?,?,?)",
+            (f"sp_{uuid.uuid4().hex[:10]}", site_id, service_id, service_name, payment_id,
+             amount_kopecks, url, datetime.now(timezone.utc).replace(microsecond=0).isoformat()),
+        )
+        self.conn.commit()
+
+    def list_site_payments(self, site_id: str | None = None) -> list[dict[str, Any]]:
+        if site_id:
+            rows = self.conn.execute(
+                "SELECT * FROM site_payments WHERE site_id=? ORDER BY created_at", (site_id,)
+            ).fetchall()
+        else:
+            rows = self.conn.execute(
+                "SELECT * FROM site_payments ORDER BY created_at DESC"
+            ).fetchall()
         return [dict(r) for r in rows]
 
     # --- журнал --------------------------------------------------------

@@ -50,6 +50,12 @@ def cmd_create_tenant(args: argparse.Namespace) -> int:
         schedule_days=args.schedule_days,
         tax_system_code=args.tax_system_code,
         contact_email=args.email,
+        description=args.description,
+        services=json.loads(args.services) if args.services else [],
+        contacts=json.loads(args.contacts) if args.contacts else {},
+        return_url=args.return_url,
+        tuqo_token_env=args.tuqo_token_env,
+        site_subdomain=args.subdomain,
     )
     print(f"клиент создан: {tenant['id']}")
     print(f"API-ключ (показывается один раз): {tenant['api_key']}")
@@ -108,6 +114,29 @@ def cmd_demo_seed(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_site(args: argparse.Namespace) -> int:
+    from .service import sites
+    from .service.tenancy import Registry
+
+    registry = Registry()
+    tenant = registry.get_tenant(args.tenant)
+    if tenant is None:
+        print(f"клиент {args.tenant} не найден", file=sys.stderr)
+        return 1
+    try:
+        if args.action == "build":
+            result = sites.build_site(registry, tenant, create_payments=not args.no_payments)
+        elif args.action == "deploy":
+            result = sites.deploy_site(registry, tenant, publish=not args.preview)
+        else:
+            result = sites.site_report(registry, tenant)
+    except (sites.SiteError, Exception) as exc:  # noqa: BLE001
+        print(f"ошибка: {exc}", file=sys.stderr)
+        return 1
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="kassa-service", description="Платёжный агент как сервис")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -126,10 +155,23 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--schedule-days", type=int, default=3)
     p.add_argument("--tax-system-code", type=int, default=1)
     p.add_argument("--email", default=None)
+    p.add_argument("--description", default=None)
+    p.add_argument("--services", default=None, help='JSON: [{"id":"man","name":"Маникюр","price":1500}]')
+    p.add_argument("--contacts", default=None, help='JSON: {"phone":"...","address":"..."}')
+    p.add_argument("--return-url", default=None)
+    p.add_argument("--tuqo-token-env", default=None)
+    p.add_argument("--subdomain", default=None)
     p.set_defaults(func=cmd_create_tenant)
 
     p = sub.add_parser("tenants", help="список клиентов")
     p.set_defaults(func=cmd_tenants)
+
+    p = sub.add_parser("site", help="сборка и публикация сайта клиента")
+    p.add_argument("action", choices=["build", "deploy", "show"])
+    p.add_argument("--tenant", required=True)
+    p.add_argument("--no-payments", action="store_true", help="собрать без ссылок на оплату")
+    p.add_argument("--preview", action="store_true", help="деплой без публикации")
+    p.set_defaults(func=cmd_site)
 
     p = sub.add_parser("demo-seed", help="демо-счета для клиента")
     p.add_argument("--tenant", required=True)

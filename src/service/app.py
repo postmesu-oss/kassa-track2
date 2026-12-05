@@ -25,7 +25,7 @@ from urllib.parse import parse_qs, urlparse
 
 from ..core import pipeline
 from ..core.store import Store
-from . import panel
+from . import panel, sites
 from .mcp_factory import MissingToken, client_for
 from .tenancy import Registry
 
@@ -66,6 +66,12 @@ class Api:
             schedule_days=int(payload.get("schedule_days", 3)),
             tax_system_code=int(payload.get("tax_system_code", 1)),
             contact_email=payload.get("contact_email"),
+            description=payload.get("description"),
+            services=payload.get("services"),
+            contacts=payload.get("contacts"),
+            return_url=payload.get("return_url"),
+            tuqo_token_env=payload.get("tuqo_token_env"),
+            site_subdomain=payload.get("site_subdomain"),
         )
         return 201, tenant
 
@@ -95,6 +101,25 @@ class Api:
         finally:
             store.close()
         return 200, {"changed": changed}
+
+    def build_site(self, tenant: dict[str, Any], create_payments: bool = True) -> tuple[int, dict[str, Any]]:
+        try:
+            return 200, sites.build_site(self.registry, tenant, create_payments)
+        except (sites.SiteError, MissingToken) as exc:
+            return 409, {"error": str(exc)}
+        except Exception as exc:  # noqa: BLE001 — MCP может отказать по-разному
+            return 502, {"error": f"сборка не удалась: {exc}"}
+
+    def deploy_site(self, tenant: dict[str, Any], publish: bool = True) -> tuple[int, dict[str, Any]]:
+        try:
+            return 200, sites.deploy_site(self.registry, tenant, publish)
+        except (sites.SiteError, MissingToken) as exc:
+            return 409, {"error": str(exc)}
+        except Exception as exc:  # noqa: BLE001
+            return 502, {"error": f"деплой не удался: {exc}"}
+
+    def site_report(self, tenant: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+        return 200, sites.site_report(self.registry, tenant)
 
     def report(self, tenant: dict[str, Any]) -> tuple[int, dict[str, Any]]:
         store = self.registry.store_for(tenant["id"])
@@ -209,6 +234,9 @@ class Handler(BaseHTTPRequestHandler):
         elif action == "report":
             code, payload = self.api.report(target)
             self._send(code, payload)
+        elif action == "site":
+            code, payload = self.api.site_report(target)
+            self._send(code, payload)
         else:
             self._send(404, {"error": "не найдено"})
 
@@ -230,10 +258,15 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         parts = path.split("/")
-        if len(parts) != 5 or parts[1] != "v1" or parts[2] != "tenants":
+        if len(parts) not in (5, 6) or parts[1] != "v1" or parts[2] != "tenants":
             self._send(404, {"error": "не найдено"})
             return
         tenant_id, action = parts[3], parts[4]
+        if len(parts) == 6:
+            if action != "site":
+                self._send(404, {"error": "не найдено"})
+                return
+            action = f"site/{parts[5]}"
         tenant, admin, err = self._authz(tenant_id)
         if err:
             message = ("неверный или отсутствующий API-ключ" if err == 401
@@ -251,6 +284,14 @@ class Handler(BaseHTTPRequestHandler):
             )
         elif action == "sync":
             code, body = self.api.sync_tenant(target)
+        elif action == "site/build":
+            code, body = self.api.build_site(
+                target, create_payments=bool(payload.get("create_payments", True))
+            )
+        elif action == "site/deploy":
+            code, body = self.api.deploy_site(
+                target, publish=bool(payload.get("publish", True))
+            )
         elif action == "rotate-key":
             if not admin:
                 self._send(403, {"error": "перевыпуск ключа — только админ"})

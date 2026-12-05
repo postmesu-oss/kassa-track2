@@ -69,3 +69,26 @@ CREATE TABLE IF NOT EXISTS events (
     kind    TEXT NOT NULL,
     payload TEXT
 );
+
+CREATE TABLE IF NOT EXISTS sites (
+    id            TEXT PRIMARY KEY,
+    profile       TEXT NOT NULL,
+    subdomain     TEXT,
+    tuqo_site_id  TEXT,
+    url           TEXT,
+    html          TEXT NOT NULL,
+    content_json  TEXT NOT NULL,
+    status        TEXT NOT NULL DEFAULT 'draft',
+    created_at    TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS site_payments (
+    id             TEXT PRIMARY KEY,
+    site_id        TEXT NOT NULL REFERENCES sites(id),
+    service_id     TEXT NOT NULL,
+    service_name   TEXT NOT NULL,
+    payment_id     TEXT NOT NULL,
+    amount_kopecks INTEGER NOT NULL,
+    url            TEXT,
+    created_at     TEXT NOT NULL
+);

@@ -1,72 +1,74 @@
-# Демо трека 2 на 3 минуты
+# Демо трека 2: 3 минуты
 
-Идея: показать не «агента», а **сервис**, которым пользуются чужие компании.
+Идея: не «агент», а продукт — профиль клиента превращается в сайт с оплатой.
 
-## Подготовка
+## Подготовка (за 5 минут)
 
 ```bash
-cp .env.example .env       # ADMIN_TOKEN и токен MCP клиента
-rm -rf data                # чистое состояние
+cp .env.example .env             # ADMIN_TOKEN, MCP_YOOKASSA_API_KEY, TUQO_API_KEY
 python -m src.main serve --port 8080
 ```
 
-## 0:00–0:25 — проблема интегратора
+Оба клиента уже подключены; сайты опубликованы:
+`https://lak-studio.tuqo.app` и `https://zerno-coffee.tuqo.app`.
+Ссылки на оплату живут около часа — перед выходом пересобрать:
+`python -m src.main site build --tenant <id>` и `site deploy --tenant <id>`.
 
-«Компании не хотят писать агента сами. Им нужен сервис: подключил магазин —
-получил напоминания о просрочке. Но у каждого свои правила и свои данные,
-которые нельзя смешивать.»
+## 0:00–0:25 — боль
 
-## 0:25–0:55 — подключение клиента (вживую)
+«Сайт с оплатой — это недели и десятки тысяч: разработчик, вёрстка, договор
+с платежной системой. Мы делаем то же из профиля за минуты.»
 
-```bash
-curl -s -X POST localhost:8080/v1/tenants \
-  -H "X-API-Key: $ADMIN_TOKEN" -H "Content-Type: application/json" \
-  -d '{"name":"Ромашка","shop_id":"1549923","token_env":"MCP_YOOKASSA_API_KEY",
-       "threshold_amount":50000,"tone":"friendly"}'
-```
+## 0:25–0:55 — профиль клиента
 
-Показываем ответ: `id` и `api_key`. Проговариваем: токен MCP остался в
-окружении, в базе только имя переменной.
+Показываем `configs`-профиль или `create-tenant`: бренд, услуги, цены, тон,
+магазин ЮKassa, аккаунт Tuqo. Проговариваем: токены лежат в окружении, в базе
+только имена переменных.
 
-## 0:55–1:35 — прогон и отчёт (вживую)
+## 0:55–1:40 — сборка (вживую)
 
 ```bash
-python -m src.main demo-seed --tenant <id>
-python -m src.main run --tenant <id>            # холостой
-python -m src.main run --tenant <id> --apply     # реальные ссылки
-curl -s localhost:8080/v1/tenants/<id>/report -H "X-API-Key: tk_…"
+python -m src.main site build --tenant <id>
 ```
 
-Ожидаемый вывод: три долга, две ссылки, одна эскалация, сводка по счетам.
-
-## 1:35–2:10 — изоляция и ключи
+В выводе: три платёжные ссылки от MCP ЮKassa и тексты от LLM (или шаблон,
+если ключа нет). Затем:
 
 ```bash
-curl -s -o /dev/null -w "%{http_code}\n" localhost:8080/v1/tenants/<id>          # 401
-curl -s -o /dev/null -w "%{http_code}\n" -H "X-API-Key: tk_<чужой>" localhost:8080/v1/tenants/<id>   # 403
-python -m unittest tests.test_api.IsolationTests -v
+python -m src.main site deploy --tenant <id>
 ```
 
-Проговариваем: у каждого клиента **своя база**, путь собирается из ключа,
-а не из URL.
+Открываем `https://lak-studio.tuqo.app` — живой сайт, кнопки «Оплатить»
+ведут на страницу ЮKassa.
 
-## 2:10–2:40 — настройка под клиента
+## 1:40–2:10 — оплата
+
+Кликаем «Оплатить · 1 500 ₽», платим тестовой картой
+`5555 5555 5555 4477`, возвращаемся. Проверяем статус:
 
 ```bash
-python -m src.main create-tenant --name "Кофейня" --shop-id 123456 \
-  --token-env MCP_TOKEN_COFFEE --threshold 30000 --tone formal --schedule-days 2
+curl -s -X POST localhost:8080/v1/tenants/<id>/sync -H "X-API-Key: tk_…"
 ```
 
-Другие правила — тот же код. Панель: `http://localhost:8080/?key=$ADMIN_TOKEN`.
+## 2:10–2:40 — второй клиент
 
-## 2:40–3:00 — польза и границы
+```bash
+python -m src.main create-tenant --name "Кофейня Зерно" ... --tone formal --subdomain zerno-coffee
+python -m src.main site build  --tenant <id2>
+python -m src.main site deploy --tenant <id2>
+```
 
-Метрики те же, что в треке 1 (время до напоминания, доля просрочек, ноль
-дублей), но теперь на клиента: подключение — минута, изоляция — по
-конструкции, отзыв доступа — один роут.
+Открываем `https://zerno-coffee.tuqo.app`: другой бренд, другие услуги и цены,
+код не менялся.
+
+## 2:40–3:00 — итог
+
+Метрики: запуск сайта — минуты вместо недель; второй клиент — минута;
+публикация — только после подтверждения (превью → deploy); данные клиентов
+изолированы по базам.
 
 ## Если что-то упало
 
-- MCP недоступен → `KASSA_FAKE_MCP=1` и тот же прогон на заглушке;
-- порт занят → `--port 8081`;
-- панель не открылась → показываем `/v1/tenants` через curl.
+- Tuqo недоступен → показываем сохранённый черновик: `python -m src.main site show --tenant <id>`;
+- ЮKassa недоступна → `KASSA_FAKE_MCP=1`, сборка идёт со ссылками-заглушками;
+- сайт не открылся → скриншоты в `docs/` и локальный `index.html` из черновика.

@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import re
 import secrets
@@ -29,6 +30,12 @@ CREATE TABLE IF NOT EXISTS tenants (
     schedule_days    INTEGER NOT NULL DEFAULT 3,
     tax_system_code  INTEGER NOT NULL DEFAULT 1,
     contact_email    TEXT,
+    description      TEXT,
+    services_json    TEXT,
+    contacts_json    TEXT,
+    return_url       TEXT,
+    tuqo_token_env   TEXT,
+    site_subdomain   TEXT,
     created_at       TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
@@ -60,7 +67,22 @@ class Registry:
         self._lock = threading.Lock()
         with self._lock:
             self.conn.executescript(REGISTRY_SCHEMA)
+            self._migrate()
             self.conn.commit()
+
+    def _migrate(self) -> None:
+        """Досыпает новые колонки в уже существующую базу."""
+        existing = {row[1] for row in self.conn.execute("PRAGMA table_info(tenants)")}
+        for column, ddl in (
+            ("description", "TEXT"),
+            ("services_json", "TEXT"),
+            ("contacts_json", "TEXT"),
+            ("return_url", "TEXT"),
+            ("tuqo_token_env", "TEXT"),
+            ("site_subdomain", "TEXT"),
+        ):
+            if column not in existing:
+                self.conn.execute(f"ALTER TABLE tenants ADD COLUMN {column} {ddl}")
 
     # --- клиенты -------------------------------------------------------
     def create_tenant(
@@ -73,14 +95,25 @@ class Registry:
         schedule_days: int = 3,
         tax_system_code: int = 1,
         contact_email: str | None = None,
+        description: str | None = None,
+        services: list[dict[str, Any]] | None = None,
+        contacts: dict[str, Any] | None = None,
+        return_url: str | None = None,
+        tuqo_token_env: str | None = None,
+        site_subdomain: str | None = None,
     ) -> dict[str, Any]:
         tenant_id = f"t_{_slug(name)}-{secrets.token_hex(3)}"
         with self._lock:
             self.conn.execute(
                 "INSERT INTO tenants(id, name, shop_id, token_env, threshold_amount, tone,"
-                " schedule_days, tax_system_code, contact_email) VALUES (?,?,?,?,?,?,?,?,?)",
+                " schedule_days, tax_system_code, contact_email, description, services_json,"
+                " contacts_json, return_url, tuqo_token_env, site_subdomain)"
+                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (tenant_id, name, shop_id, token_env, threshold_amount, tone,
-                 schedule_days, tax_system_code, contact_email),
+                 schedule_days, tax_system_code, contact_email, description,
+                 json.dumps(services or [], ensure_ascii=False),
+                 json.dumps(contacts or {}, ensure_ascii=False),
+                 return_url, tuqo_token_env, site_subdomain),
             )
             api_key = f"tk_{secrets.token_hex(20)}"
             self.conn.execute(
@@ -135,7 +168,7 @@ class Registry:
         return store
 
     def profile(self, tenant: dict[str, Any]) -> dict[str, Any]:
-        """Профиль в том виде, в каком его ждёт ядро агента."""
+        """Профиль в том виде, в каком его ждёт ядро агента и сборщик сайта."""
         return {
             "id": tenant["id"],
             "name": tenant["name"],
@@ -146,6 +179,12 @@ class Registry:
             "schedule_days": tenant["schedule_days"],
             "tax_system_code": tenant["tax_system_code"],
             "contact_email": tenant.get("contact_email"),
+            "description": tenant.get("description"),
+            "services": json.loads(tenant.get("services_json") or "[]"),
+            "contacts": json.loads(tenant.get("contacts_json") or "{}"),
+            "return_url": tenant.get("return_url"),
+            "tuqo_token_env": tenant.get("tuqo_token_env"),
+            "site_subdomain": tenant.get("site_subdomain"),
         }
 
     def close(self) -> None:
